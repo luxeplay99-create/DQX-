@@ -3,10 +3,9 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
-<title>DQX 鍛冶OCR（iPhone用）</title>
-<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<title>DQX 鍛冶テンプレ照合（iPhone用）</title>
 <style>
-  :root { --bg:#0f1218; --card:#181d27; --line:#2c3548; --txt:#eef2f8; --sub:#9aa7bd; --acc:#4ea1ff; --ok:#38d39f; --warn:#ffb84d; }
+  :root { --bg:#0f1218; --card:#181d27; --line:#2c3548; --txt:#eef2f8; --sub:#9aa7bd; --acc:#4ea1ff; --ok:#38d39f; --warn:#ffb84d; --err:#ff6b6b; }
   * { box-sizing:border-box; }
   body { margin:0; padding:12px; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif; background:var(--bg); color:var(--txt); }
   h1 { font-size:16px; margin:0 0 6px; }
@@ -14,39 +13,83 @@
   .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
   button, label.btn { background:var(--acc); color:#071019; border:0; padding:9px 12px; border-radius:8px; font-weight:700; font-size:13px; cursor:pointer; display:inline-block; }
   button.sec { background:#273042; color:var(--txt); }
-  select { background:#0e121a; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; }
+  button.ok { background:var(--ok); color:#06130e; }
+  button.warn { background:var(--warn); color:#191103; }
+  select, input.digit-pick { background:#0e121a; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; }
   input[type="range"] { width:100%; accent-color:var(--acc); }
-  canvas { width:100%; height:auto; border:1px solid var(--line); border-radius:8px; background:#000; display:block; margin-bottom:10px; }
+  canvas.main { width:100%; height:auto; border:1px solid var(--line); border-radius:8px; background:#000; display:block; margin-bottom:10px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:10px; }
-  .card-title { font-size:12px; color:var(--sub); font-weight:700; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; }
+  .card-title { font-size:12px; color:var(--sub); font-weight:700; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; }
   .slider-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
   .slider-box { background:#10141c; border:1px solid var(--line); border-radius:8px; padding:8px; }
   .slider-head { display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px; }
   .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
   .cell { background:#10141c; border:1px solid var(--line); border-radius:8px; padding:8px; }
   .cell.full { grid-column:1 / -1; }
-  .lbl { font-size:11px; color:var(--sub); }
+  .lbl { font-size:11px; color:var(--sub); display:flex; justify-content:space-between; }
   .val { width:100%; background:transparent; border:0; color:var(--ok); font-size:22px; font-weight:800; padding:2px 0; }
   .cell.full .val { color:var(--warn); font-size:24px; }
   .status { font-size:12px; color:var(--sub); word-break:break-word; }
-  .mono { width:100%; min-height:92px; background:#0b0e14; color:#cfe0ff; border:1px solid var(--line); border-radius:8px; padding:8px; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; margin-top:8px; }
+  .glyph-strip { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  .glyph-item { background:#10141c; border:1px solid var(--line); border-radius:8px; padding:6px; text-align:center; min-width:54px; }
+  .glyph-item canvas { display:block; margin:0 auto 4px; image-rendering:pixelated; border:1px solid #222; }
+  .glyph-meta { font-size:10px; color:var(--sub); }
+  .tpl-counts { display:grid; grid-template-columns:repeat(5,1fr); gap:6px; font-size:11px; }
+  .tpl-pill { background:#10141c; border:1px solid var(--line); border-radius:6px; padding:6px; text-align:center; }
+  textarea.mono { width:100%; min-height:84px; background:#0b0e14; color:#cfe0ff; border:1px solid var(--line); border-radius:8px; padding:8px; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; margin-top:8px; }
 </style>
 </head>
 <body>
-<h1>DQX 鍛冶OCR（iPhone用）</h1>
-<div class="note">スクショから温度・6マス・消費集中力を読み取ります。青い枠がズレている場合は下のスライダーで直接合わせてください。</div>
+<h1>DQX 鍛冶テンプレ照合（iPhone用）</h1>
+<div class="note">8・6・5の混同を減らすため、枠内を1桁ずつ分割して登録テンプレと照合します。最初は「正解を入力→テンプレ登録」で基準を学習させてください。</div>
 
 <div class="bar">
   <label class="btn">画像を選ぶ<input id="file" type="file" accept="image/*" hidden></label>
-  <button id="btnOcr" class="sec" type="button" disabled>OCR実行</button>
-  <label style="font-size:12px;color:var(--sub);display:flex;align-items:center;gap:6px;flex:1;min-width:160px;">
-    しきい値 <span id="thv">180</span>
-    <input id="th" type="range" min="90" max="235" value="180">
+  <button id="btnMatch" class="ok" type="button" disabled>照合実行</button>
+  <label style="font-size:12px;color:var(--sub);display:flex;align-items:center;gap:6px;flex:1;min-width:150px;">
+    しきい値 <span id="thv">175</span>
+    <input id="th" type="range" min="80" max="240" value="175">
   </label>
 </div>
 <div class="status" id="st" style="margin-bottom:8px;">画像を選択してください</div>
 
-<canvas id="cv" width="720" height="1280"></canvas>
+<canvas id="cv" class="main" width="720" height="1280"></canvas>
+
+<div class="card">
+  <div class="card-title">
+    <span>切り出し＆1桁分割プレビュー</span>
+    <label style="font-size:12px;color:var(--sub);"><input id="invert" type="checkbox"> 反転（暗文字用）</label>
+  </div>
+  <div id="glyphStrip" class="glyph-strip"></div>
+</div>
+
+<div class="card">
+  <div class="card-title">
+    <span>テンプレ学習（選択枠の正解を登録）</span>
+    <span id="tplTotal" style="color:var(--sub);">0件</span>
+  </div>
+  <div class="bar">
+    <select id="learnTarget">
+      <option value="temp">温度 (℃)</option>
+      <option value="c0">左上 (0)</option>
+      <option value="c1">右上 (1)</option>
+      <option value="c2">左中 (2)</option>
+      <option value="c3">右中 (3)</option>
+      <option value="c4">左下 (4)</option>
+      <option value="c5">右下 (5)</option>
+      <option value="focus">消費集中力</option>
+    </select>
+    <input id="learnText" class="digit-pick" style="width:110px;" placeholder="例: 650">
+    <button id="btnLearn" class="warn" type="button">この枠を学習</button>
+    <button id="btnClearTpl" class="sec" type="button">テンプレ全消去</button>
+  </div>
+  <div id="tplCounts" class="tpl-counts"></div>
+  <div class="bar" style="margin-top:8px;margin-bottom:0;">
+    <button id="btnExport" class="sec" type="button">JSON書出</button>
+    <button id="btnImport" class="sec" type="button">JSON読込</button>
+  </div>
+  <textarea id="tplJson" class="mono" placeholder="テンプレJSONの書き出し・貼り付け用"></textarea>
+</div>
 
 <div class="card">
   <div class="card-title">
@@ -64,50 +107,37 @@
       <option value="c5">右下 (5)</option>
       <option value="focus">消費集中力</option>
     </select>
-    <button id="btnReset" class="sec" type="button">初期値に戻す</button>
-    <button id="btnCopyRois" class="sec" type="button">ROISをコピー</button>
+    <button id="btnResetRois" class="sec" type="button">座標初期化</button>
   </div>
   <div class="slider-grid">
-    <div class="slider-box">
-      <div class="slider-head"><span>横位置 (X)</span><span id="xv">0.000</span></div>
-      <input id="sx" type="range" min="0" max="0.95" step="0.002">
-    </div>
-    <div class="slider-box">
-      <div class="slider-head"><span>縦位置 (Y)</span><span id="yv">0.000</span></div>
-      <input id="sy" type="range" min="0" max="0.95" step="0.002">
-    </div>
-    <div class="slider-box">
-      <div class="slider-head"><span>横幅 (W)</span><span id="wv">0.000</span></div>
-      <input id="sw" type="range" min="0.03" max="0.40" step="0.002">
-    </div>
-    <div class="slider-box">
-      <div class="slider-head"><span>高さ (H)</span><span id="hv">0.000</span></div>
-      <input id="sh" type="range" min="0.015" max="0.14" step="0.002">
-    </div>
+    <div class="slider-box"><div class="slider-head"><span>X</span><span id="xv">0</span></div><input id="sx" type="range" min="0" max="0.95" step="0.002"></div>
+    <div class="slider-box"><div class="slider-head"><span>Y</span><span id="yv">0</span></div><input id="sy" type="range" min="0" max="0.95" step="0.002"></div>
+    <div class="slider-box"><div class="slider-head"><span>W</span><span id="wv">0</span></div><input id="sw" type="range" min="0.03" max="0.40" step="0.002"></div>
+    <div class="slider-box"><div class="slider-head"><span>H</span><span id="hv">0</span></div><input id="sh" type="range" min="0.015" max="0.14" step="0.002"></div>
   </div>
-  <textarea id="roisOut" class="mono" readonly></textarea>
 </div>
 
 <div class="card">
   <div class="grid">
-    <div class="cell full"><div class="lbl">温度 (℃)</div><input id="v-temp" class="val" inputmode="numeric" placeholder="---"></div>
-    <div class="cell"><div class="lbl">左上 (0)</div><input id="v-c0" class="val" inputmode="numeric" placeholder="---"></div>
-    <div class="cell"><div class="lbl">右上 (1)</div><input id="v-c1" class="val" inputmode="numeric" placeholder="---"></div>
-    <div class="cell"><div class="lbl">左中 (2)</div><input id="v-c2" class="val" inputmode="numeric" placeholder="---"></div>
-    <div class="cell"><div class="lbl">右中 (3)</div><input id="v-c3" class="val" inputmode="numeric" placeholder="---"></div>
-    <div class="cell"><div class="lbl">左下 (4)</div><input id="v-c4" class="val" inputmode="numeric" placeholder="---"></div>
-    <div class="cell"><div class="lbl">右下 (5)</div><input id="v-c5" class="val" inputmode="numeric" placeholder="---"></div>
-    <div class="cell full"><div class="lbl">消費集中力</div><input id="v-focus" class="val" placeholder="---"></div>
+    <div class="cell full"><div class="lbl"><span>温度 (℃)</span><span id="s-temp"></span></div><input id="v-temp" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl"><span>左上 (0)</span><span id="s-c0"></span></div><input id="v-c0" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl"><span>右上 (1)</span><span id="s-c1"></span></div><input id="v-c1" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl"><span>左中 (2)</span><span id="s-c2"></span></div><input id="v-c2" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl"><span>右中 (3)</span><span id="s-c3"></span></div><input id="v-c3" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl"><span>左下 (4)</span><span id="s-c4"></span></div><input id="v-c4" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl"><span>右下 (5)</span><span id="s-c5"></span></div><input id="v-c5" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell full"><div class="lbl"><span>消費集中力</span><span id="s-focus"></span></div><input id="v-focus" class="val" placeholder="---"></div>
   </div>
 </div>
 
 <script>
 const st = document.getElementById("st");
-window.addEventListener("error", e => {
-  st.textContent = "JSエラー: " + (e.message || e.type);
-});
+window.addEventListener("error", e => { st.textContent = "JSエラー: " + (e.message || e.type); });
 
-const STORAGE_KEY = "dqx_forge_rois_v2";
+const ROI_KEY = "dqx_tpl_rois_v1";
+const TPL_KEY = "dqx_tpl_bank_v1";
+const GW = 16, GH = 24;
+
 const DEFAULT_ROIS = {
   temp:  { label: "温度", x: 0.610, y: 0.262, w: 0.140, h: 0.036 },
   c0:    { label: "左上", x: 0.435, y: 0.322, w: 0.105, h: 0.034 },
@@ -119,63 +149,52 @@ const DEFAULT_ROIS = {
   focus: { label: "集中", x: 0.245, y: 0.502, w: 0.130, h: 0.032 },
 };
 
-function cloneDefaults() {
-  return JSON.parse(JSON.stringify(DEFAULT_ROIS));
+function loadJson(key, fallback) {
+  try { return JSON.parse(localStorage.getItem(key) || "null") || fallback; } catch { return fallback; }
 }
-
-let ROIS = (() => {
-  try {
-    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
-    if (!saved) return cloneDefaults();
-    const merged = cloneDefaults();
-    for (const k of Object.keys(merged)) {
-      if (saved[k]) merged[k] = { ...merged[k], ...saved[k] };
-    }
-    return merged;
-  } catch {
-    return cloneDefaults();
-  }
-})();
+let ROIS = Object.assign(structuredClone(DEFAULT_ROIS), loadJson(ROI_KEY, {}));
+// templates[char] = Array<Float32Array/number[]> (length GW*GH, values 0..1)
+let templates = loadJson(TPL_KEY, {});
 
 const cv = document.getElementById("cv");
 const ctx = cv.getContext("2d");
 const th = document.getElementById("th");
 const thv = document.getElementById("thv");
-const btnOcr = document.getElementById("btnOcr");
+const invEl = document.getElementById("invert");
+const btnMatch = document.getElementById("btnMatch");
 const roiSelect = document.getElementById("roiSelect");
+const learnTarget = document.getElementById("learnTarget");
 const sx = document.getElementById("sx"), sy = document.getElementById("sy"), sw = document.getElementById("sw"), sh = document.getElementById("sh");
-const xv = document.getElementById("xv"), yv = document.getElementById("yv"), wv = document.getElementById("wv"), hv = document.getElementById("hv");
-const roisOut = document.getElementById("roisOut");
+let imgObj = null;
 
-let imgObj = null, worker = null;
+function saveRois() { try { localStorage.setItem(ROI_KEY, JSON.stringify(ROIS)); } catch {} }
+function saveTemplates() { try { localStorage.setItem(TPL_KEY, JSON.stringify(templates)); } catch {} renderTplStats(); }
 
-function formatRoisText() {
-  const lines = Object.entries(ROIS).map(([k, r]) =>
-    `  ${k.padEnd(5)}: { label: "${r.label}", x: ${r.x.toFixed(3)}, y: ${r.y.toFixed(3)}, w: ${r.w.toFixed(3)}, h: ${r.h.toFixed(3)} },`
-  );
-  return `const ROIS = {\n${lines.join("\n")}\n};`;
+function renderTplStats() {
+  const box = document.getElementById("tplCounts");
+  const chars = "0123456789/".split("");
+  let total = 0;
+  box.innerHTML = chars.map(ch => {
+    const n = (templates[ch] || []).length;
+    total += n;
+    return `<div class="tpl-pill"><b>${ch}</b>: ${n}</div>`;
+  }).join("");
+  document.getElementById("tplTotal").textContent = `${total}件`;
 }
 
-function saveRois() {
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(ROIS)); } catch {}
-  roisOut.value = formatRoisText();
-}
-
-function syncSliderUI() {
+function syncRoiUI() {
   const r = ROIS[roiSelect.value];
   sx.value = r.x; sy.value = r.y; sw.value = r.w; sh.value = r.h;
-  xv.textContent = r.x.toFixed(3);
-  yv.textContent = r.y.toFixed(3);
-  wv.textContent = r.w.toFixed(3);
-  hv.textContent = r.h.toFixed(3);
-  roisOut.value = formatRoisText();
+  document.getElementById("xv").textContent = r.x.toFixed(3);
+  document.getElementById("yv").textContent = r.y.toFixed(3);
+  document.getElementById("wv").textContent = r.w.toFixed(3);
+  document.getElementById("hv").textContent = r.h.toFixed(3);
 }
 
 function draw() {
   if (!imgObj) return;
-  const ratio = imgObj.height / imgObj.width;
   cv.width = 720;
-  cv.height = Math.round(720 * ratio);
+  cv.height = Math.round(720 * (imgObj.height / imgObj.width));
   ctx.drawImage(imgObj, 0, 0, cv.width, cv.height);
   ctx.font = "bold 14px sans-serif";
   for (const [k, r] of Object.entries(ROIS)) {
@@ -189,40 +208,145 @@ function draw() {
   }
 }
 
-roiSelect.onchange = () => { syncSliderUI(); draw(); };
+function getRoiBinary(r) {
+  const sxPx = Math.floor(r.x * imgObj.width), syPx = Math.floor(r.y * imgObj.height);
+  const swPx = Math.max(8, Math.floor(r.w * imgObj.width)), shPx = Math.max(8, Math.floor(r.h * imgObj.height));
+  const c = document.createElement("canvas");
+  c.width = swPx; c.height = shPx;
+  const cctx = c.getContext("2d");
+  cctx.drawImage(imgObj, sxPx, syPx, swPx, shPx, 0, 0, swPx, shPx);
+  const id = cctx.getImageData(0, 0, swPx, shPx);
+  const d = id.data, T = Number(th.value), inv = invEl.checked;
+  const mask = new Uint8Array(swPx * shPx);
+  for (let i = 0, p = 0; i < d.length; i += 4, p++) {
+    const g = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const fg = g >= T ? 1 : 0;
+    mask[p] = inv ? (1 - fg) : fg;
+  }
+  return { w: swPx, h: shPx, mask };
+}
+
+function segmentGlyphs(roi) {
+  const { w, h, mask } = roi;
+  const colSum = new Int32Array(w);
+  for (let x = 0; x < w; x++) {
+    let s = 0;
+    for (let y = 0; y < h; y++) s += mask[y * w + x];
+    colSum[x] = s;
+  }
+  const spans = [];
+  let inSpan = false, start = 0;
+  for (let x = 0; x < w; x++) {
+    if (colSum[x] > 0 && !inSpan) { inSpan = true; start = x; }
+    else if (colSum[x] === 0 && inSpan) {
+      inSpan = false;
+      if (x - start >= 2) spans.push([start, x - 1]);
+    }
+  }
+  if (inSpan && w - start >= 2) spans.push([start, w - 1]);
+
+  return spans.map(([x0, x1]) => {
+    let y0 = h, y1 = 0;
+    for (let y = 0; y < h; y++) {
+      for (let x = x0; x <= x1; x++) {
+        if (mask[y * w + x]) { if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      }
+    }
+    if (y1 < y0) { y0 = 0; y1 = h - 1; }
+    const gw = Math.max(1, x1 - x0 + 1), gh = Math.max(1, y1 - y0 + 1);
+    const src = document.createElement("canvas");
+    src.width = gw; src.height = gh;
+    const sctx = src.getContext("2d");
+    const simg = sctx.createImageData(gw, gh);
+    for (let y = 0; y < gh; y++) {
+      for (let x = 0; x < gw; x++) {
+        const v = mask[(y0 + y) * w + (x0 + x)] ? 255 : 0;
+        const idx = (y * gw + x) * 4;
+        simg.data[idx] = simg.data[idx + 1] = simg.data[idx + 2] = v; simg.data[idx + 3] = 255;
+      }
+    }
+    sctx.putImageData(simg, 0, 0);
+
+    const dst = document.createElement("canvas");
+    dst.width = GW; dst.height = GH;
+    const dctx = dst.getContext("2d");
+    dctx.fillStyle = "#000"; dctx.fillRect(0, 0, GW, GH);
+    const scale = Math.min((GW - 2) / gw, (GH - 2) / gh);
+    const nw = Math.max(1, Math.round(gw * scale)), nh = Math.max(1, Math.round(gh * scale));
+    const ox = Math.floor((GW - nw) / 2), oy = Math.floor((GH - nh) / 2);
+    dctx.drawImage(src, ox, oy, nw, nh);
+    const data = dctx.getImageData(0, 0, GW, GH).data;
+    const vec = new Array(GW * GH);
+    for (let i = 0, p = 0; i < data.length; i += 4, p++) vec[p] = data[i] / 255;
+    return { vec, canvas: dst };
+  });
+}
+
+function classifyGlyph(vec) {
+  let bestCh = "?", bestScore = Infinity;
+  for (const [ch, list] of Object.entries(templates)) {
+    for (const tpl of list) {
+      let sad = 0;
+      for (let i = 0; i < vec.length; i++) sad += Math.abs(vec[i] - tpl[i]);
+      const avg = sad / vec.length;
+      if (avg < bestScore) { bestScore = avg; bestCh = ch; }
+    }
+  }
+  return { ch: bestCh, score: bestScore };
+}
+
+function renderGlyphStrip(items) {
+  const strip = document.getElementById("glyphStrip");
+  strip.innerHTML = "";
+  for (const it of items) {
+    const div = document.createElement("div");
+    div.className = "glyph-item";
+    const c = document.createElement("canvas");
+    c.width = GW * 2; c.height = GH * 2;
+    const cctx = c.getContext("2d");
+    cctx.imageSmoothingEnabled = false;
+    cctx.drawImage(it.canvas, 0, 0, c.width, c.height);
+    const meta = document.createElement("div");
+    meta.className = "glyph-meta";
+    meta.textContent = `${it.roiLabel}:${it.ch || "?"} (${it.score == null ? "-" : it.score.toFixed(2)})`;
+    div.append(c, meta);
+    strip.appendChild(div);
+  }
+}
+
+function runMatch() {
+  if (!imgObj) return;
+  const allGlyphs = [];
+  for (const [k, r] of Object.entries(ROIS)) {
+    const glyphs = segmentGlyphs(getRoiBinary(r));
+    let out = "", worst = 0;
+    for (const g of glyphs) {
+      const res = classifyGlyph(g.vec);
+      out += res.ch;
+      if (res.score > worst && Number.isFinite(res.score)) worst = res.score;
+      allGlyphs.push({ roiLabel: r.label, canvas: g.canvas, ch: res.ch, score: Number.isFinite(res.score) ? res.score : null });
+    }
+    const el = document.getElementById("v-" + k);
+    const sEl = document.getElementById("s-" + k);
+    if (out) el.value = out;
+    sEl.textContent = glyphs.length ? `err ${worst.toFixed(2)}` : "分割0";
+  }
+  renderGlyphStrip(allGlyphs);
+  st.textContent = "照合完了（errが0.15以下なら高信頼。誤読時は正解を入力して学習）";
+}
+
+roiSelect.onchange = () => { learnTarget.value = roiSelect.value; syncRoiUI(); draw(); };
 [sx, sy, sw, sh].forEach(el => {
   el.oninput = () => {
     const r = ROIS[roiSelect.value];
-    r.x = Number(sx.value);
-    r.y = Number(sy.value);
-    r.w = Number(sw.value);
-    r.h = Number(sh.value);
-    syncSliderUI();
-    saveRois();
-    draw();
+    r.x = +sx.value; r.y = +sy.value; r.w = +sw.value; r.h = +sh.value;
+    syncRoiUI(); saveRois(); draw();
   };
 });
-
-document.getElementById("btnReset").onclick = () => {
-  ROIS = cloneDefaults();
-  saveRois();
-  syncSliderUI();
-  draw();
-  st.textContent = "枠を初期値に戻しました";
-};
-
-document.getElementById("btnCopyRois").onclick = async () => {
-  const text = formatRoisText();
-  try {
-    await navigator.clipboard.writeText(text);
-    st.textContent = "ROISコードをコピーしました";
-  } catch {
-    roisOut.select();
-    st.textContent = "下のテキスト欄から手動コピーしてください";
-  }
-};
-
-th.oninput = () => { thv.textContent = th.value; draw(); };
+document.getElementById("btnResetRois").onclick = () => { ROIS = structuredClone(DEFAULT_ROIS); saveRois(); syncRoiUI(); draw(); };
+th.oninput = () => { thv.textContent = th.value; if (imgObj) runMatch(); };
+invEl.onchange = () => { if (imgObj) runMatch(); };
+btnMatch.onclick = runMatch;
 
 document.getElementById("file").onchange = e => {
   const f = e.target.files && e.target.files[0];
@@ -230,73 +354,43 @@ document.getElementById("file").onchange = e => {
   const reader = new FileReader();
   reader.onload = () => {
     imgObj = new Image();
-    imgObj.onload = () => {
-      draw();
-      btnOcr.disabled = false;
-      st.textContent = "読み込み完了。必要なら枠を合わせてOCR実行を押してください";
-    };
+    imgObj.onload = () => { draw(); btnMatch.disabled = false; runMatch(); };
     imgObj.src = reader.result;
   };
   reader.readAsDataURL(f);
 };
 
-function cropBinary(r) {
-  const sxPx = Math.floor(r.x * imgObj.width), syPx = Math.floor(r.y * imgObj.height);
-  const swPx = Math.max(8, Math.floor(r.w * imgObj.width)), shPx = Math.max(8, Math.floor(r.h * imgObj.height));
-  const c = document.createElement("canvas");
-  c.width = swPx * 2; c.height = shPx * 2;
-  const cctx = c.getContext("2d");
-  cctx.drawImage(imgObj, sxPx, syPx, swPx, shPx, 0, 0, c.width, c.height);
-  const id = cctx.getImageData(0, 0, c.width, c.height);
-  const d = id.data, T = Number(th.value);
-  for (let i = 0; i < d.length; i += 4) {
-    const g = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
-    const v = g >= T ? 0 : 255;
-    d[i] = d[i+1] = d[i+2] = v;
-  }
-  cctx.putImageData(id, 0, 0);
-  return c.toDataURL("image/png");
-}
-
-btnOcr.onclick = async () => {
-  if (!imgObj) return;
-  if (!window.Tesseract) {
-    st.textContent = "OCRライブラリ（Tesseract）の読み込みに失敗しました。通信を確認してください。";
+document.getElementById("btnLearn").onclick = () => {
+  if (!imgObj) { st.textContent = "先に画像を選択してください"; return; }
+  const k = learnTarget.value;
+  const text = (document.getElementById("learnText").value || document.getElementById("v-" + k).value || "").replace(/[^0-9/]/g, "");
+  const glyphs = segmentGlyphs(getRoiBinary(ROIS[k]));
+  if (glyphs.length !== text.length || !text.length) {
+    st.textContent = `分割数(${glyphs.length})と文字数(${text.length})が一致しません。しきい値か枠W/Hを調整してください`;
     return;
   }
-  btnOcr.disabled = true;
-  st.textContent = "OCR準備中...";
-  try {
-    if (!worker) {
-      worker = await Tesseract.createWorker("eng");
-      await worker.setParameters({ tessedit_char_whitelist: "0123456789/" });
-    }
-    for (const [k, r] of Object.entries(ROIS)) {
-      st.textContent = `解析中: ${r.label}`;
-      const { data: { text } } = await worker.recognize(cropBinary(r));
-      const clean = text.replace(/\s+/g, "");
-      const el = document.getElementById("v-" + k);
-      if (k === "temp") {
-        const m = clean.match(/1000|[2-9]\d{2}/);
-        if (m) el.value = m[0];
-      } else if (k === "focus") {
-        const m = clean.match(/\d+\/\d+/);
-        if (m) el.value = m[0];
-      } else {
-        const m = clean.match(/\d{1,3}/);
-        if (m) el.value = m[0];
-      }
-    }
-    st.textContent = "完了（ズレていたら枠スライダーか数値を修正）";
-  } catch (err) {
-    st.textContent = "失敗: " + (err && err.message ? err.message : String(err));
-  } finally {
-    btnOcr.disabled = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (!templates[ch]) templates[ch] = [];
+    templates[ch].push(glyphs[i].vec);
+    if (templates[ch].length > 8) templates[ch].shift();
   }
+  saveTemplates();
+  runMatch();
+  st.textContent = `「${text}」をテンプレ学習しました`;
 };
 
-syncSliderUI();
-saveRois();
+document.getElementById("btnClearTpl").onclick = () => { templates = {}; saveTemplates(); st.textContent = "テンプレを全消去しました"; };
+document.getElementById("btnExport").onclick = () => { document.getElementById("tplJson").value = JSON.stringify(templates); st.textContent = "JSONを書き出しました"; };
+document.getElementById("btnImport").onclick = () => {
+  try {
+    const parsed = JSON.parse(document.getElementById("tplJson").value);
+    if (parsed && typeof parsed === "object") { templates = parsed; saveTemplates(); runMatch(); st.textContent = "JSONを読み込みました"; }
+  } catch (err) { st.textContent = "JSON読込失敗: " + err.message; }
+};
+
+syncRoiUI();
+renderTplStats();
 </script>
 </body>
 </html>
