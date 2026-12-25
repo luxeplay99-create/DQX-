@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+<title>DQX 鍛冶OCR（iPhone用）</title>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+<style>
+  :root { --bg:#0f1218; --card:#181d27; --line:#2c3548; --txt:#eef2f8; --sub:#9aa7bd; --acc:#4ea1ff; --ok:#38d39f; --warn:#ffb84d; }
+  * { box-sizing:border-box; }
+  body { margin:0; padding:12px; font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif; background:var(--bg); color:var(--txt); }
+  h1 { font-size:16px; margin:0 0 8px; }
+  .note { font-size:12px; color:var(--sub); margin-bottom:10px; line-height:1.5; }
+  .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  button, label.btn { background:var(--acc); color:#071019; border:0; padding:9px 12px; border-radius:8px; font-weight:700; font-size:13px; cursor:pointer; }
+  button.sec { background:#273042; color:var(--txt); }
+  input[type="range"] { width:120px; }
+  canvas { width:100%; height:auto; border:1px solid var(--line); border-radius:8px; background:#000; display:block; margin-bottom:10px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:10px; }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
+  .cell { background:#10141c; border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .cell.full { grid-column:1 / -1; }
+  .lbl { font-size:11px; color:var(--sub); }
+  .val { width:100%; background:transparent; border:0; color:var(--ok); font-size:22px; font-weight:800; padding:2px 0; }
+  .cell.full .val { color:var(--warn); font-size:24px; }
+  .status { font-size:12px; color:var(--sub); }
+</style>
+</head>
+<body>
+<h1>DQX 鍛冶OCR（iPhone用）</h1>
+<div class="note">iPhone Safariは画面共有（getDisplayMedia）非対応のため、スクショ／写真から数字を抽出してタップ補正する構成です。</div>
+
+<div class="bar">
+  <label class="btn">画像を選ぶ<input id="file" type="file" accept="image/*" hidden></label>
+  <button id="btnOcr" class="sec" disabled>OCR実行</button>
+  <label style="font-size:12px;color:var(--sub);">しきい値 <input id="th" type="range" min="90" max="235" value="180"><span id="thv">180</span></label>
+</div>
+<div class="status" id="st" style="margin-bottom:8px;">画像を選択してください</div>
+
+<canvas id="cv" width="720" height="960"></canvas>
+
+<div class="card">
+  <div class="grid">
+    <div class="cell full"><div class="lbl">温度 (℃)</div><input id="v-temp" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">左上 (0)</div><input id="v-c0" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">右上 (1)</div><input id="v-c1" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">左中 (2)</div><input id="v-c2" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">右中 (3)</div><input id="v-c3" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">左下 (4)</div><input id="v-c4" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">右下 (5)</div><input id="v-c5" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell full"><div class="lbl">消費集中力</div><input id="v-focus" class="val" placeholder="---"></div>
+  </div>
+</div>
+
+<script>
+const ROIS = {
+  temp:  { x: 0.56, y: 0.175, w: 0.18, h: 0.045 },
+  c0:    { x: 0.41, y: 0.235, w: 0.12, h: 0.045 },
+  c1:    { x: 0.77, y: 0.235, w: 0.12, h: 0.045 },
+  c2:    { x: 0.41, y: 0.365, w: 0.12, h: 0.045 },
+  c3:    { x: 0.77, y: 0.365, w: 0.12, h: 0.045 },
+  c4:    { x: 0.41, y: 0.495, w: 0.12, h: 0.045 },
+  c5:    { x: 0.77, y: 0.495, w: 0.12, h: 0.045 },
+  focus: { x: 0.16, y: 0.685, w: 0.20, h: 0.045 },
+};
+
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+const th = document.getElementById("th");
+const thv = document.getElementById("thv");
+const st = document.getElementById("st");
+const btnOcr = document.getElementById("btnOcr");
+let imgObj = null, worker = null;
+
+th.oninput = () => { thv.textContent = th.value; draw(); };
+
+function draw() {
+  if (!imgObj) return;
+  const ratio = imgObj.height / imgObj.width;
+  cv.width = 720;
+  cv.height = Math.round(720 * ratio);
+  ctx.drawImage(imgObj, 0, 0, cv.width, cv.height);
+  ctx.strokeStyle = "#00e5ff";
+  ctx.lineWidth = 2;
+  for (const r of Object.values(ROIS)) {
+    ctx.strokeRect(r.x * cv.width, r.y * cv.height, r.w * cv.width, r.h * cv.height);
+  }
+}
+
+document.getElementById("file").onchange = e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    imgObj = new Image();
+    imgObj.onload = () => { draw(); btnOcr.disabled = false; st.textContent = "読み込み完了。OCR実行を押してください"; };
+    imgObj.src = reader.result;
+  };
+  reader.readAsDataURL(f);
+};
+
+function cropBinary(r) {
+  const sx = Math.floor(r.x * imgObj.width), sy = Math.floor(r.y * imgObj.height);
+  const sw = Math.max(8, Math.floor(r.w * imgObj.width)), sh = Math.max(8, Math.floor(r.h * imgObj.height));
+  const c = document.createElement("canvas");
+  c.width = sw * 2; c.height = sh * 2;
+  const cctx = c.getContext("2d");
+  cctx.drawImage(imgObj, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  const id = cctx.getImageData(0, 0, c.width, c.height);
+  const d = id.data, T = Number(th.value);
+  for (let i = 0; i < d.length; i += 4) {
+    const g = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
+    const v = g >= T ? 0 : 255;
+    d[i] = d[i+1] = d[i+2] = v;
+  }
+  cctx.putImageData(id, 0, 0);
+  return c.toDataURL("image/png");
+}
+
+btnOcr.onclick = async () => {
+  if (!imgObj) return;
+  btnOcr.disabled = true;
+  st.textContent = "OCR準備中...";
+  try {
+    if (!worker) {
+      worker = await Tesseract.createWorker("eng");
+      await worker.setParameters({ tessedit_char_whitelist: "0123456789/" });
+    }
+    for (const [k, r] of Object.entries(ROIS)) {
+      st.textContent = `解析中: ${k}`;
+      const { data: { text } } = await worker.recognize(cropBinary(r));
+      const clean = text.replace(/\s+/g, "");
+      const el = document.getElementById("v-" + k);
+      if (k === "temp") {
+        const m = clean.match(/1000|[2-9]\d{2}/);
+        if (m) el.value = m[0];
+      } else if (k === "focus") {
+        const m = clean.match(/\d+\/\d+/);
+        if (m) el.value = m[0];
+      } else {
+        const m = clean.match(/\d{1,3}/);
+        if (m) el.value = m[0];
+      }
+    }
+    st.textContent = "完了（ズレていたら枠座標か数値を修正）";
+  } catch (err) {
+    st.textContent = "失敗: " + err.message;
+  } finally {
+    btnOcr.disabled = false;
+  }
+};
+</script>
+</body>
+</html>
