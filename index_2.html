@@ -12,11 +12,291 @@
   h1 { font-size:16px; margin:0 0 6px; }
   .note { font-size:12px; color:var(--sub); margin-bottom:10px; line-height:1.5; }
   .bar { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
-  button, label.btn { background:var(--acc); color:#071019; border:0; padding:9px 12px; border-radius:8px; font-weight:700; font-size:13px; cursor:pointer; }
+  button, label.btn { background:var(--acc); color:#071019; border:0; padding:9px 12px; border-radius:8px; font-weight:700; font-size:13px; cursor:pointer; display:inline-block; }
   button.sec { background:#273042; color:var(--txt); }
   select { background:#0e121a; color:var(--txt); border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:13px; }
   input[type="range"] { width:100%; accent-color:var(--acc); }
   canvas { width:100%; height:auto; border:1px solid var(--line); border-radius:8px; background:#000; display:block; margin-bottom:10px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; margin-bottom:10px; }
   .card-title { font-size:12px; color:var(--sub); font-weight:700; margin-bottom:8px; display:flex; justify-content:space-between; align-items:center; }
-  .slider-grid
+  .slider-grid { display:grid; grid-template-columns:repeat(2,1fr); gap:10px; }
+  .slider-box { background:#10141c; border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .slider-head { display:flex; justify-content:space-between; font-size:12px; margin-bottom:4px; }
+  .grid { display:grid; grid-template-columns:repeat(2,1fr); gap:8px; }
+  .cell { background:#10141c; border:1px solid var(--line); border-radius:8px; padding:8px; }
+  .cell.full { grid-column:1 / -1; }
+  .lbl { font-size:11px; color:var(--sub); }
+  .val { width:100%; background:transparent; border:0; color:var(--ok); font-size:22px; font-weight:800; padding:2px 0; }
+  .cell.full .val { color:var(--warn); font-size:24px; }
+  .status { font-size:12px; color:var(--sub); word-break:break-word; }
+  .mono { width:100%; min-height:92px; background:#0b0e14; color:#cfe0ff; border:1px solid var(--line); border-radius:8px; padding:8px; font-size:11px; font-family:ui-monospace,SFMono-Regular,Menlo,monospace; margin-top:8px; }
+</style>
+</head>
+<body>
+<h1>DQX 鍛冶OCR（iPhone用）</h1>
+<div class="note">スクショから温度・6マス・消費集中力を読み取ります。青い枠がズレている場合は下のスライダーで直接合わせてください。</div>
+
+<div class="bar">
+  <label class="btn">画像を選ぶ<input id="file" type="file" accept="image/*" hidden></label>
+  <button id="btnOcr" class="sec" type="button" disabled>OCR実行</button>
+  <label style="font-size:12px;color:var(--sub);display:flex;align-items:center;gap:6px;flex:1;min-width:160px;">
+    しきい値 <span id="thv">180</span>
+    <input id="th" type="range" min="90" max="235" value="180">
+  </label>
+</div>
+<div class="status" id="st" style="margin-bottom:8px;">画像を選択してください</div>
+
+<canvas id="cv" width="720" height="1280"></canvas>
+
+<div class="card">
+  <div class="card-title">
+    <span>枠の微調整スライダー（自動保存）</span>
+    <span style="color:#ffe64d;">黄色＝選択中の枠</span>
+  </div>
+  <div class="bar">
+    <select id="roiSelect">
+      <option value="temp">温度 (℃)</option>
+      <option value="c0">左上 (0)</option>
+      <option value="c1">右上 (1)</option>
+      <option value="c2">左中 (2)</option>
+      <option value="c3">右中 (3)</option>
+      <option value="c4">左下 (4)</option>
+      <option value="c5">右下 (5)</option>
+      <option value="focus">消費集中力</option>
+    </select>
+    <button id="btnReset" class="sec" type="button">初期値に戻す</button>
+    <button id="btnCopyRois" class="sec" type="button">ROISをコピー</button>
+  </div>
+  <div class="slider-grid">
+    <div class="slider-box">
+      <div class="slider-head"><span>横位置 (X)</span><span id="xv">0.000</span></div>
+      <input id="sx" type="range" min="0" max="0.95" step="0.002">
+    </div>
+    <div class="slider-box">
+      <div class="slider-head"><span>縦位置 (Y)</span><span id="yv">0.000</span></div>
+      <input id="sy" type="range" min="0" max="0.95" step="0.002">
+    </div>
+    <div class="slider-box">
+      <div class="slider-head"><span>横幅 (W)</span><span id="wv">0.000</span></div>
+      <input id="sw" type="range" min="0.03" max="0.40" step="0.002">
+    </div>
+    <div class="slider-box">
+      <div class="slider-head"><span>高さ (H)</span><span id="hv">0.000</span></div>
+      <input id="sh" type="range" min="0.015" max="0.14" step="0.002">
+    </div>
+  </div>
+  <textarea id="roisOut" class="mono" readonly></textarea>
+</div>
+
+<div class="card">
+  <div class="grid">
+    <div class="cell full"><div class="lbl">温度 (℃)</div><input id="v-temp" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">左上 (0)</div><input id="v-c0" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">右上 (1)</div><input id="v-c1" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">左中 (2)</div><input id="v-c2" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">右中 (3)</div><input id="v-c3" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">左下 (4)</div><input id="v-c4" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell"><div class="lbl">右下 (5)</div><input id="v-c5" class="val" inputmode="numeric" placeholder="---"></div>
+    <div class="cell full"><div class="lbl">消費集中力</div><input id="v-focus" class="val" placeholder="---"></div>
+  </div>
+</div>
+
+<script>
+const st = document.getElementById("st");
+window.addEventListener("error", e => {
+  st.textContent = "JSエラー: " + (e.message || e.type);
+});
+
+const STORAGE_KEY = "dqx_forge_rois_v2";
+const DEFAULT_ROIS = {
+  temp:  { label: "温度", x: 0.610, y: 0.262, w: 0.140, h: 0.036 },
+  c0:    { label: "左上", x: 0.435, y: 0.322, w: 0.105, h: 0.034 },
+  c1:    { label: "右上", x: 0.765, y: 0.322, w: 0.105, h: 0.034 },
+  c2:    { label: "左中", x: 0.435, y: 0.402, w: 0.105, h: 0.034 },
+  c3:    { label: "右中", x: 0.765, y: 0.402, w: 0.105, h: 0.034 },
+  c4:    { label: "左下", x: 0.435, y: 0.482, w: 0.105, h: 0.034 },
+  c5:    { label: "右下", x: 0.765, y: 0.482, w: 0.105, h: 0.034 },
+  focus: { label: "集中", x: 0.245, y: 0.502, w: 0.130, h: 0.032 },
+};
+
+function cloneDefaults() {
+  return JSON.parse(JSON.stringify(DEFAULT_ROIS));
+}
+
+let ROIS = (() => {
+  try {
+    const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+    if (!saved) return cloneDefaults();
+    const merged = cloneDefaults();
+    for (const k of Object.keys(merged)) {
+      if (saved[k]) merged[k] = { ...merged[k], ...saved[k] };
+    }
+    return merged;
+  } catch {
+    return cloneDefaults();
+  }
+})();
+
+const cv = document.getElementById("cv");
+const ctx = cv.getContext("2d");
+const th = document.getElementById("th");
+const thv = document.getElementById("thv");
+const btnOcr = document.getElementById("btnOcr");
+const roiSelect = document.getElementById("roiSelect");
+const sx = document.getElementById("sx"), sy = document.getElementById("sy"), sw = document.getElementById("sw"), sh = document.getElementById("sh");
+const xv = document.getElementById("xv"), yv = document.getElementById("yv"), wv = document.getElementById("wv"), hv = document.getElementById("hv");
+const roisOut = document.getElementById("roisOut");
+
+let imgObj = null, worker = null;
+
+function formatRoisText() {
+  const lines = Object.entries(ROIS).map(([k, r]) =>
+    `  ${k.padEnd(5)}: { label: "${r.label}", x: ${r.x.toFixed(3)}, y: ${r.y.toFixed(3)}, w: ${r.w.toFixed(3)}, h: ${r.h.toFixed(3)} },`
+  );
+  return `const ROIS = {\n${lines.join("\n")}\n};`;
+}
+
+function saveRois() {
+  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(ROIS)); } catch {}
+  roisOut.value = formatRoisText();
+}
+
+function syncSliderUI() {
+  const r = ROIS[roiSelect.value];
+  sx.value = r.x; sy.value = r.y; sw.value = r.w; sh.value = r.h;
+  xv.textContent = r.x.toFixed(3);
+  yv.textContent = r.y.toFixed(3);
+  wv.textContent = r.w.toFixed(3);
+  hv.textContent = r.h.toFixed(3);
+  roisOut.value = formatRoisText();
+}
+
+function draw() {
+  if (!imgObj) return;
+  const ratio = imgObj.height / imgObj.width;
+  cv.width = 720;
+  cv.height = Math.round(720 * ratio);
+  ctx.drawImage(imgObj, 0, 0, cv.width, cv.height);
+  ctx.font = "bold 14px sans-serif";
+  for (const [k, r] of Object.entries(ROIS)) {
+    const active = k === roiSelect.value;
+    const x = r.x * cv.width, y = r.y * cv.height, w = r.w * cv.width, h = r.h * cv.height;
+    ctx.strokeStyle = active ? "#ffe64d" : "#00e5ff";
+    ctx.lineWidth = active ? 3 : 2;
+    ctx.strokeRect(x, y, w, h);
+    ctx.fillStyle = active ? "#ffe64d" : "#00e5ff";
+    ctx.fillText(r.label, x + 2, Math.max(14, y - 4));
+  }
+}
+
+roiSelect.onchange = () => { syncSliderUI(); draw(); };
+[sx, sy, sw, sh].forEach(el => {
+  el.oninput = () => {
+    const r = ROIS[roiSelect.value];
+    r.x = Number(sx.value);
+    r.y = Number(sy.value);
+    r.w = Number(sw.value);
+    r.h = Number(sh.value);
+    syncSliderUI();
+    saveRois();
+    draw();
+  };
+});
+
+document.getElementById("btnReset").onclick = () => {
+  ROIS = cloneDefaults();
+  saveRois();
+  syncSliderUI();
+  draw();
+  st.textContent = "枠を初期値に戻しました";
+};
+
+document.getElementById("btnCopyRois").onclick = async () => {
+  const text = formatRoisText();
+  try {
+    await navigator.clipboard.writeText(text);
+    st.textContent = "ROISコードをコピーしました";
+  } catch {
+    roisOut.select();
+    st.textContent = "下のテキスト欄から手動コピーしてください";
+  }
+};
+
+th.oninput = () => { thv.textContent = th.value; draw(); };
+
+document.getElementById("file").onchange = e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    imgObj = new Image();
+    imgObj.onload = () => {
+      draw();
+      btnOcr.disabled = false;
+      st.textContent = "読み込み完了。必要なら枠を合わせてOCR実行を押してください";
+    };
+    imgObj.src = reader.result;
+  };
+  reader.readAsDataURL(f);
+};
+
+function cropBinary(r) {
+  const sxPx = Math.floor(r.x * imgObj.width), syPx = Math.floor(r.y * imgObj.height);
+  const swPx = Math.max(8, Math.floor(r.w * imgObj.width)), shPx = Math.max(8, Math.floor(r.h * imgObj.height));
+  const c = document.createElement("canvas");
+  c.width = swPx * 2; c.height = shPx * 2;
+  const cctx = c.getContext("2d");
+  cctx.drawImage(imgObj, sxPx, syPx, swPx, shPx, 0, 0, c.width, c.height);
+  const id = cctx.getImageData(0, 0, c.width, c.height);
+  const d = id.data, T = Number(th.value);
+  for (let i = 0; i < d.length; i += 4) {
+    const g = 0.299 * d[i] + 0.587 * d[i+1] + 0.114 * d[i+2];
+    const v = g >= T ? 0 : 255;
+    d[i] = d[i+1] = d[i+2] = v;
+  }
+  cctx.putImageData(id, 0, 0);
+  return c.toDataURL("image/png");
+}
+
+btnOcr.onclick = async () => {
+  if (!imgObj) return;
+  if (!window.Tesseract) {
+    st.textContent = "OCRライブラリ（Tesseract）の読み込みに失敗しました。通信を確認してください。";
+    return;
+  }
+  btnOcr.disabled = true;
+  st.textContent = "OCR準備中...";
+  try {
+    if (!worker) {
+      worker = await Tesseract.createWorker("eng");
+      await worker.setParameters({ tessedit_char_whitelist: "0123456789/" });
+    }
+    for (const [k, r] of Object.entries(ROIS)) {
+      st.textContent = `解析中: ${r.label}`;
+      const { data: { text } } = await worker.recognize(cropBinary(r));
+      const clean = text.replace(/\s+/g, "");
+      const el = document.getElementById("v-" + k);
+      if (k === "temp") {
+        const m = clean.match(/1000|[2-9]\d{2}/);
+        if (m) el.value = m[0];
+      } else if (k === "focus") {
+        const m = clean.match(/\d+\/\d+/);
+        if (m) el.value = m[0];
+      } else {
+        const m = clean.match(/\d{1,3}/);
+        if (m) el.value = m[0];
+      }
+    }
+    st.textContent = "完了（ズレていたら枠スライダーか数値を修正）";
+  } catch (err) {
+    st.textContent = "失敗: " + (err && err.message ? err.message : String(err));
+  } finally {
+    btnOcr.disabled = false;
+  }
+};
+
+syncSliderUI();
+saveRois();
+</script>
+</body>
+</html>
